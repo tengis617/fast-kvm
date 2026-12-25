@@ -32,6 +32,7 @@ sending your password. If the certificate later changes, fast-kvm stops and says
 
 - **Newest frame wins.** A decoded frame that hasn't been drawn is replaced, never queued.
 - **No copies after decode.** Metal samples the decoder's IOSurface directly.
+- **Two drawables, not three.** This halved the time to screen in a window, from about 23 ms.
 - **Nagle off**, with video and input marked for priority on Wi-Fi.
 - **Mouse pacing.** The first movement goes out at once; the rest merge to 125 Hz. The KVM queues every
   report, so sending more makes the remote pointer trail. Clicks flush pending movement first.
@@ -48,8 +49,15 @@ Apple silicon MacBook Pro, mock KVM on the same Mac, 60 fps at about 20 Mbit/s, 
 | 1080p H.264, last byte to decoded | 1.96 ms | 2.85 ms |
 | 1440p H.265, last byte to decoded | 2.23 ms | 3.19 ms |
 
-In a window, last byte to on screen was about 15 to 23 ms. These numbers leave out the KVM's own capture
-and encode time and your network.
+Last byte to on screen, 1080p H.264 at 47 fps (which drifts through every position against the display's
+refresh), measured in a small test viewer using the same renderer:
+
+| | median | 95th percentile |
+|---|---|---|
+| Window | 9.5 to 11.2 ms | 20.7 to 24.1 ms |
+| Covering the whole screen | 6.3 to 6.9 ms | 12.3 to 12.7 ms |
+
+These numbers leave out the KVM's own capture and encode time and your network.
 
 ## Limits
 

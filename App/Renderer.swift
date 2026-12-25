@@ -41,7 +41,8 @@ final class Renderer: @unchecked Sendable {
         layer.isOpaque = true
         // Hand frames to the compositor as soon as they are drawn; don't queue for vsync here.
         layer.displaySyncEnabled = false
-        layer.maximumDrawableCount = 3
+        // Two, not three: a third drawable waits behind the others and added about 12 ms.
+        layer.maximumDrawableCount = 2
         layer.actions = ["bounds": NSNull(), "position": NSNull(), "contents": NSNull()]
     }
 
