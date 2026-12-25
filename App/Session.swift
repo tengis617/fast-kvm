@@ -165,6 +165,14 @@ final class Session {
         UserDefaults.standard.set(pins, forKey: "pins")
     }
 
+    /// What AI tools act on, or nil when not connected.
+    func remote() -> RemoteTools.Remote? {
+        guard phase == .live, let control, let api else { return nil }
+        return .init(
+            host: host, state: device, control: control,
+            frame: { [renderer] in await renderer.newest() }, type: { try await api.type($0) })
+    }
+
     // MARK: -
 
     private static func pin(for address: KVMAddress) -> String? {

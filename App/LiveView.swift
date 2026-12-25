@@ -6,11 +6,12 @@ import SwiftUI
 struct LiveView: View {
     let session: Session
     let settings: AppSettings
+    let mcp: MCPHost
     @State private var fullScreen = NSApp.windows.contains { $0.styleMask.contains(.fullScreen) }
 
     var body: some View {
         VStack(spacing: 0) {
-            if !fullScreen { ControlStrip(session: session, settings: settings) }
+            if !fullScreen { ControlStrip(session: session, settings: settings, mcp: mcp) }
             ConsoleView(
                 session: session, settings: settings,
                 absoluteMouse: session.device.absoluteMouse, hidePointer: settings.hidePointer
@@ -18,8 +19,8 @@ struct LiveView: View {
             .overlay { VideoStatus(session: session) }
             .overlay(alignment: .bottomTrailing) {
                 // Full screen has no strip. The menu bar has the controls.
-                if fullScreen, settings.showStats || session.delayTest != nil {
-                    StatusLine(session: session, settings: settings, hint: nil)
+                if fullScreen, settings.showStats || session.delayTest != nil || mcp.inUse {
+                    StatusLine(session: session, settings: settings, mcp: mcp, hint: nil)
                         .padding(.horizontal, 12)
                         .frame(height: ControlStrip.height)
                         .background(.black, in: .rect(topLeadingRadius: 10))
@@ -45,6 +46,7 @@ struct ControlStrip: View {
 
     let session: Session
     let settings: AppSettings
+    let mcp: MCPHost
     @State private var reached = false
     @State private var hint: LocalizedStringKey?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -53,7 +55,7 @@ struct ControlStrip: View {
         ZStack {
             Color.black.gesture(WindowDragGesture())
             // Equal room on both sides keeps the line centered in the window.
-            StatusLine(session: session, settings: settings, hint: hint)
+            StatusLine(session: session, settings: settings, mcp: mcp, hint: hint)
                 .padding(.horizontal, 172)
             StripControls(session: session, settings: settings, hint: $hint)
                 .frame(maxWidth: .infinity, alignment: .trailing)
@@ -155,16 +157,22 @@ private struct ProgressLine: View {
     }
 }
 
-/// One gray line: what the control under the pointer does, a delay result, live numbers, or where you are.
+/// One gray line: what the control under the pointer does, an AI at work, a delay result, live numbers, or where you are.
 struct StatusLine: View {
     let session: Session
     let settings: AppSettings
+    let mcp: MCPHost
     let hint: LocalizedStringKey?
 
     var body: some View {
         Group {
             if let hint {
                 Text(hint).foregroundStyle(.white.opacity(0.85))
+            } else if mcp.inUse {
+                HStack(spacing: 7) {
+                    Circle().fill(Color.clay).frame(width: 6, height: 6)
+                    Text("AI in control").foregroundStyle(.white.opacity(0.85))
+                }
             } else if let test = session.delayTest {
                 DelayLine(test: test)
             } else if settings.showStats {

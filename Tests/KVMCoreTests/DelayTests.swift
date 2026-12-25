@@ -14,8 +14,12 @@ struct DelayPatchTests {
     }
 }
 
+/// Tests that move the stand-in's one pointer, so they take turns.
+@Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["KVM_LAG_MOCK"] != nil))
+struct SharedPointerTests {}
+
+extension SharedPointerTests {
 /// Against `mock_kvm.py --lag 50 --busy`: the pointer shows up 50 ms late, and one of the five spots never sits still.
-@Suite(.enabled(if: ProcessInfo.processInfo.environment["KVM_LAG_MOCK"] != nil))
 struct DelayMockTests {
     @Test func measuresAKnownDelay() async throws {
         let address = try #require(KVMAddress(ProcessInfo.processInfo.environment["KVM_LAG_MOCK"] ?? ""))
@@ -46,6 +50,7 @@ struct DelayMockTests {
         #expect(try #require(report.samples.min()) >= 50)
         #expect((50...85).contains(try #require(report.percentile(0.5))))
     }
+}
 }
 
 private final class FrameCount: Sendable {

@@ -56,6 +56,11 @@ final class Renderer: @unchecked Sendable {
         queue.async { self.draw(redraw: true) }
     }
 
+    /// The picture on screen now.
+    func newest() async -> DecodedFrame? {
+        await withCheckedContinuation { done in queue.async { done.resume(returning: self.last) } }
+    }
+
     func clear() {
         queue.async { [self] in
             _ = mailbox.take()

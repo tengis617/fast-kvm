@@ -29,6 +29,25 @@ sending your password. If the certificate later changes, fast-kvm stops and says
 - **Capture System Shortcuts** also sends ⌘Tab and ⌘Space. It needs Accessibility permission.
   Builds are ad hoc signed, so macOS may ask again after a rebuild.
 
+## Let an AI use it
+
+fast-kvm is also an MCP server, so tools like Claude Code can see and work the remote computer.
+
+1. Connect to your KVM, then turn on **Remote > Allow MCP Control**. It is off by default.
+2. Choose **Remote > Copy MCP Setup Command** and run it in a terminal. For other tools, the server is the
+   app's own binary, `fast-kvm.app/Contents/MacOS/fast-kvm`, with the argument `--mcp`.
+
+| Tool | |
+|---|---|
+| `status`, `screenshot`, `wait` | See the screen, a close-up of part of it, or the screen once it stops changing |
+| `click`, `move`, `drag`, `scroll` | Use the mouse, at pixels in the screenshot |
+| `type`, `key` | Type ASCII text, or press keys such as `ctrl+alt+delete` |
+
+- Tools go through the open app, so the AI never gets your KVM password.
+- You come first. While you have control, the AI can look but not click or type.
+- The strip says **AI in control** while a tool is running.
+- While it is allowed, any program running as you can use it, not only the one you set up.
+
 ## Why it is fast
 
 - **Newest frame wins.** A decoded frame that hasn't been drawn is replaced, never queued.

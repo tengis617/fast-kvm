@@ -23,15 +23,40 @@ final class AppSettings {
 }
 
 @main
+enum Launch {
+    static func main() {
+        // `fast-kvm --mcp` is the MCP server: no window, just a bridge to the open app.
+        if CommandLine.arguments.contains("--mcp") {
+            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+            MCPBridge.run(version: version ?? "0", socket: LocalSocket.defaultPath)
+        }
+        FastKVMApp.main()
+    }
+}
+
+/// Everything that lives as long as the app.
+@MainActor
+private struct Parts {
+    let session: Session
+    let settings: AppSettings
+    let mcp: MCPHost
+
+    init?() {
+        guard let renderer = Renderer() else { return nil }
+        session = Session(renderer: renderer)
+        settings = AppSettings()
+        mcp = MCPHost(session: session, settings: settings)
+    }
+}
+
 struct FastKVMApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
-    @State private var settings = AppSettings()
-    @State private var session = Renderer().map { Session(renderer: $0) }
+    @State private var parts = Parts()
 
     var body: some Scene {
         Window("fast-kvm", id: "main") {
-            if let session {
-                RootView(session: session, settings: settings)
+            if let parts {
+                RootView(session: parts.session, settings: parts.settings, mcp: parts.mcp)
             } else {
                 Text("fast-kvm needs a Mac with Metal.").padding(40)
             }
@@ -39,7 +64,7 @@ struct FastKVMApp: App {
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 720 + ControlStrip.height)
         .commands {
-            if let session { ConsoleCommands(session: session, settings: settings) }
+            if let parts { ConsoleCommands(session: parts.session, settings: parts.settings, mcp: parts.mcp) }
         }
     }
 }
@@ -51,12 +76,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct RootView: View {
     let session: Session
     let settings: AppSettings
+    let mcp: MCPHost
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
             if session.phase == .live {
-                LiveView(session: session, settings: settings)
+                LiveView(session: session, settings: settings, mcp: mcp)
                     .transition(reduceMotion ? .identity : .move(edge: .trailing))
             } else {
                 ConnectView(session: session)
@@ -86,6 +112,7 @@ struct RootView: View {
 struct ConsoleCommands: Commands {
     let session: Session
     @Bindable var settings: AppSettings
+    @Bindable var mcp: MCPHost
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {}
@@ -118,6 +145,9 @@ struct ConsoleCommands: Commands {
             Toggle("Swap ⌘ and ⌃", isOn: $settings.swapCommandControl)
             Toggle("Hide Mac Pointer", isOn: $settings.hidePointer)
             Toggle("Capture System Shortcuts", isOn: $settings.captureSystemKeys)
+            Divider()
+            Toggle("Allow MCP Control", isOn: $mcp.isAllowed)
+            Button("Copy MCP Setup Command", action: mcp.copySetupCommand)
             Divider()
             Button("Disconnect") { session.disconnect() }.disabled(session.phase != .live)
         }
