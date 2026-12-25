@@ -5,6 +5,7 @@ import Synchronization
 
 // Measures the receive and decode path without a window.
 // Usage: KVM_PASSWORD=… kvm-bench <host> [--pin <sha256>] [--seconds 10] [--user admin]
+// With --delay it instead moves the remote pointer and times how long the picture takes to show it.
 
 func option(_ name: String) -> String? {
     guard let i = CommandLine.arguments.firstIndex(of: name), i + 1 < CommandLine.arguments.count else { return nil }
@@ -32,7 +33,7 @@ func sentTime(_ frame: UnsafeRawBufferPointer) -> UInt64? {
 }
 
 guard CommandLine.arguments.count > 1, let address = KVMAddress(CommandLine.arguments[1]) else {
-    fail("usage: KVM_PASSWORD=… kvm-bench <host> [--pin <sha256>] [--seconds 10] [--user admin]")
+    fail("usage: KVM_PASSWORD=… kvm-bench <host> [--pin <sha256>] [--seconds 10 | --delay [--trials 30]] [--user admin]")
 }
 guard let password = ProcessInfo.processInfo.environment["KVM_PASSWORD"] else { fail("Set KVM_PASSWORD.") }
 
@@ -47,7 +48,10 @@ do {
 
 let totals = Mutex(Totals())
 let keyRequest = Mutex<(@Sendable () -> Void)?>(nil)
+let control = ControlChannel(api: api, onRoundTrip: { ms in totals.withLock { $0.rtt.add(ms) } })
+let probe = DelayProbe(control: control)
 let decoder = VideoDecoder(onFrame: { frame in
+    probe.offer(frame)
     totals.withLock {
         $0.decoded += 1
         $0.decode.add(Double(frame.decodedAt - frame.receivedAt) / 1e6)
@@ -66,9 +70,25 @@ let media = MediaChannel(api: api, onFrame: { bytes, isKey, at in
     decoder.decode(bytes, isKey: isKey, receivedAt: at)
 })
 keyRequest.withLock { $0 = { media.requestKeyframe() } }
-let control = ControlChannel(api: api, onRoundTrip: { ms in totals.withLock { $0.rtt.add(ms) } })
 control.start()
 media.start()
+
+if CommandLine.arguments.contains("--delay") {
+    try await Task.sleep(for: .seconds(2))
+    if totals.withLock({ $0.decoded }) == 0 { fail("No video. Is the KVM in Direct mode?") }
+    let report = await probe.run(trials: Int(option("--trials") ?? "") ?? 30)
+    media.stop()
+    control.stop()
+    try await Task.sleep(for: .milliseconds(100))
+    await api.logout()
+    print("measured \(report.samples.count), missed \(report.missed), discarded \(report.discarded)")
+    guard let p50 = report.percentile(0.5), let p95 = report.percentile(0.95), let low = report.samples.min() else { exit(2) }
+    print(String(format: "input -> picture received   min %.1f   p50 %.1f   p95 %.1f ms", low, p50, p95))
+    if let rtt = totals.withLock({ $0.rtt.percentile(0.5) }) {
+        print(String(format: "of which network round trip   p50 %.1f ms", rtt))
+    }
+    exit(0)
+}
 
 let seconds = Double(option("--seconds") ?? "") ?? 10
 try await Task.sleep(for: .seconds(seconds))

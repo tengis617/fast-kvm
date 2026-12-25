@@ -156,7 +156,7 @@ final class ConsoleNSView: NSView {
     override func mouseExited(with event: NSEvent) { updatePointer() }
 
     private func moved(_ event: NSEvent) {
-        guard settings.isCaptured, let control = session.control else { return }
+        guard settings.isCaptured, !session.isMeasuring, let control = session.control else { return }
         if isRelative {
             // Carry fractions so slow movement is not lost.
             relativeRemainder.x += event.deltaX
@@ -179,7 +179,7 @@ final class ConsoleNSView: NSView {
             capture()
             return
         }
-        guard settings.isCaptured else { return }
+        guard settings.isCaptured, !(down && session.isMeasuring) else { return }
         moved(event)
         let button: MouseButton? = switch event.buttonNumber {
         case 0: .left

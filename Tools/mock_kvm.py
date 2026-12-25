@@ -1,10 +1,13 @@
 # /// script
 # requires-python = ">=3.11"
-# dependencies = ["aiohttp>=3.10"]
+# dependencies = ["aiohttp>=3.10", "av>=13", "numpy>=2"]
 # ///
 """A stand-in for a GL.iNet KVM: same endpoints, self-signed TLS, looping test video.
 
     uv run Tools/mock_kvm.py [--port 8443] [--size 1920x1080] [--fps 60] [--codec h264|hevc]
+
+With --lag MS it instead encodes a live desktop whose pointer follows mouse input that many
+milliseconds late, which gives kvm-bench --delay a known answer. --busy adds unrelated motion.
 
 Sign in as admin / mock. Each frame carries its send time in an SEI message for kvm-bench.
 GET /mock/inputs returns the input received so far; POST /mock/drop closes every socket.
@@ -13,9 +16,11 @@ import argparse
 import asyncio
 import json
 import pathlib
+import struct
 import ssl
 import subprocess
 import time
+from fractions import Fraction
 
 from aiohttp import WSMsgType, web
 
@@ -25,6 +30,7 @@ TOKEN = "f" * 64
 MARKER = b"MOCKKVMTIMESTAMP"
 
 inputs: list[str] = []
+pointer: list[tuple[float, float, float]] = [(0.0, 0.5, 0.5)]  # when, x, y
 sockets: set[web.WebSocketResponse] = set()
 
 
@@ -118,8 +124,45 @@ async def control(req: web.Request) -> web.WebSocketResponse:
                 await ws.send_bytes(b"\xff")
             else:
                 inputs.append(msg.data.hex())
+                if msg.data[0] == 3:
+                    x, y = struct.unpack(">hh", msg.data[1:5])
+                    pointer.append((time.perf_counter(), (x + 32768) / 65535, (y + 32768) / 65535))
     sockets.discard(ws)
     return ws
+
+
+class Desktop:
+    """Live frames of a plain desktop with a pointer."""
+
+    def __init__(self, fps: int, lag: float, busy: bool) -> None:
+        import av
+        import numpy as np
+
+        self.av, self.lag, self.busy, self.n = av, lag, busy, 0
+        self.w, self.h = 1280, 720
+        self.enc = av.CodecContext.create("libx264", "w")
+        self.enc.width, self.enc.height, self.enc.pix_fmt = self.w, self.h, "yuv420p"
+        self.enc.framerate, self.enc.time_base = fps, Fraction(1, fps)
+        self.enc.options = {"preset": "ultrafast", "tune": "zerolatency", "profile": "baseline", "crf": "23",
+                            "x264-params": "keyint=60:scenecut=0:repeat-headers=1"}
+        self.base = np.full((self.h * 3 // 2, self.w), 128, np.uint8)
+        self.base[: self.h] = np.linspace(60, 120, self.w, dtype=np.uint8)
+
+    def next(self) -> tuple[bool, bytes]:
+        due = time.perf_counter() - self.lag
+        _, x, y = next(p for p in reversed(pointer) if p[0] <= due)
+        img = self.base.copy()
+        px, py = int(x * (self.w - 1)), int(y * (self.h - 1))
+        for i in range(17):  # a white arrow with a black edge
+            img[min(py + i, self.h - 1), px : min(px + 2 + i * 2 // 3, self.w)] = 16
+            img[min(py + i, self.h - 1), px + 1 : min(px + 1 + i * 2 // 3, self.w)] = 235
+        if self.busy:  # motion over the first of the probe's five spots
+            img[270:330, 430:500] = 40 + (self.n * 37) % 180
+        frame = self.av.VideoFrame.from_ndarray(img, format="yuv420p")
+        frame.pts = self.n
+        self.n += 1
+        packet = self.enc.encode(frame)[0]
+        return packet.is_keyframe, bytes(packet)
 
 
 async def media(req: web.Request) -> web.WebSocketResponse:
@@ -132,8 +175,15 @@ async def media(req: web.Request) -> web.WebSocketResponse:
     task = None
 
     async def pump() -> None:
-        frames, codec, i = app["frames"], app["codec"], 0
         due = time.perf_counter()
+        if app["lag"] is not None:
+            desktop = Desktop(app["fps"], app["lag"] / 1000, app["busy"])
+            while True:
+                key, data = desktop.next()
+                await ws.send_bytes(bytes([1, key]) + data)
+                due += 1 / app["fps"]
+                await asyncio.sleep(max(0, due - time.perf_counter()))
+        frames, codec, i = app["frames"], app["codec"], 0
         while True:
             if want_key.is_set():
                 want_key.clear()
@@ -179,12 +229,17 @@ def main() -> None:
     args.add_argument("--size", default="1920x1080")
     args.add_argument("--fps", type=int, default=60)
     args.add_argument("--codec", choices=["h264", "hevc"], default="h264")
+    args.add_argument("--lag", type=float)
+    args.add_argument("--busy", action="store_true")
     opts = args.parse_args()
 
     CACHE.mkdir(exist_ok=True)
     app = web.Application(middlewares=[auth])
     app["codec"], app["fps"] = opts.codec, opts.fps
-    app["frames"] = split(encode(opts.size, opts.fps, opts.codec), opts.codec)
+    app["lag"], app["busy"] = opts.lag, opts.busy
+    if opts.lag is not None:
+        Desktop(opts.fps, 0, False).next()  # the first load of the encoder is slow
+    app["frames"] = [] if opts.lag is not None else split(encode(opts.size, opts.fps, opts.codec), opts.codec)
     app.add_routes([
         web.post("/api/auth/login", login), web.post("/api/auth/logout", ok), web.get("/api/auth/check", ok),
         web.post("/api/hid/print", typed), web.post("/api/streamer/set_params", set_params),

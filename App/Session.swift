@@ -20,6 +20,13 @@ final class Session {
         var id: String { fingerprint }
     }
 
+    enum DelayTest: Equatable {
+        case running(Double)
+        /// Input to picture received, then the median time this Mac adds to put it on screen.
+        case done(DelayProbe.Report, toScreen: Double?)
+        case needsAbsoluteMouse
+    }
+
     struct Stats: Equatable {
         var fps = 0
         var megabits = 0.0
@@ -36,6 +43,7 @@ final class Session {
     private(set) var host = ""
     private(set) var videoOnline = false
     private(set) var stalled = false
+    private(set) var delayTest: DelayTest?
     var trustRequest: TrustRequest?
 
     let renderer: Renderer
@@ -44,6 +52,8 @@ final class Session {
     @ObservationIgnored private var media: MediaChannel?
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored private var attempt: Task<Void, Never>?
+    @ObservationIgnored private var probe: DelayProbe?
+    @ObservationIgnored private var probing: Task<Void, Never>?
     @ObservationIgnored private var quietSeconds = 0
     @ObservationIgnored private let counters = Counters()
 
@@ -91,6 +101,8 @@ final class Session {
     }
 
     func disconnect(error: String? = nil) {
+        dismissDelayTest()
+        probe = nil
         ticker?.cancel()
         media?.stop()
         control?.stop()
@@ -114,6 +126,32 @@ final class Session {
         guard let api, let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return }
         Task { try? await api.type(text) }
     }
+
+    /// Moves the remote pointer around for about 15 seconds and times the picture. Clicks and types nothing.
+    func measureDelay() {
+        guard let probe, probing == nil else { return }
+        guard device.absoluteMouse else { return delayTest = .needsAbsoluteMouse }
+        delayTest = .running(0)
+        let trials = 30
+        probing = Task { [weak self] in
+            let report = await probe.run(trials: trials) { done in
+                Task { @MainActor in
+                    if case .running = self?.delayTest { self?.delayTest = .running(Double(done) / Double(trials)) }
+                }
+            }
+            guard let self, !Task.isCancelled else { return }
+            delayTest = .done(report, toScreen: stats.glass)
+            probing = nil
+        }
+    }
+
+    func dismissDelayTest() {
+        probing?.cancel()
+        probing = nil
+        delayTest = nil
+    }
+
+    var isMeasuring: Bool { if case .running = delayTest { true } else { false } }
 
     func setBitrate(_ kbps: Int) { setParameters(["h264_bitrate": String(kbps)]) }
     func setLowLatencyEncoder(_ on: Bool) { setParameters(["zero_delay": on ? "1" : "0"]) }
@@ -141,7 +179,14 @@ final class Session {
     private func start(_ api: DeviceAPI) {
         let counters = counters, renderer = renderer
         let keyRequest = KeyRequest()
+        let control = ControlChannel(api: api, onState: { [weak self] state in
+            Task { @MainActor in self?.device = state }
+        }, onConnection: { [weak self] up in
+            if !up { Task { @MainActor in await self?.checkSignIn() } }
+        }, onRoundTrip: { ms in counters.roundTrip(ms) })
+        let probe = DelayProbe(control: control)
         let decoder = VideoDecoder(onFrame: { frame in
+            probe.offer(frame)
             counters.decoded(Double(frame.decodedAt - frame.receivedAt) / 1e6)
             renderer.submit(frame)
         }, onNeedKeyframe: { keyRequest.fire() })
@@ -150,15 +195,11 @@ final class Session {
             decoder.decode(bytes, isKey: isKey, receivedAt: at)
         })
         keyRequest.set { [weak media] in media?.requestKeyframe() }
-        let control = ControlChannel(api: api, onState: { [weak self] state in
-            Task { @MainActor in self?.device = state }
-        }, onConnection: { [weak self] up in
-            if !up { Task { @MainActor in await self?.checkSignIn() } }
-        }, onRoundTrip: { ms in counters.roundTrip(ms) })
 
         self.api = api
         self.media = media
         self.control = control
+        self.probe = probe
         host = api.address.description
         device = DeviceState()
         stats = Stats()

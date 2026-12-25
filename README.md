@@ -40,6 +40,11 @@ sending your password. If the certificate later changes, fast-kvm stops and says
 
 ## Measure
 
+**Remote > Measure Delay** times input to screen on your real KVM: it moves the remote pointer 30 times and
+waits for the picture to show it. It clicks and types nothing, though a remote app may react to hovering. The
+remote screen should be still, and the KVM's mouse in absolute mode. `make delay HOST=glkvm.local` does the
+same without a window, up to the picture being received.
+
 `make bench HOST=glkvm.local` times receive and decode without a window.
 
 Apple silicon MacBook Pro, mock KVM on the same Mac, 60 fps at about 20 Mbit/s, 10 s runs:

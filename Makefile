@@ -1,9 +1,10 @@
 SHELL = /bin/bash
 APP = build/Release/Build/Products/Release/fast-kvm.app
 PORT ?= 8450
+LAG_PORT = $(shell expr $(PORT) + 1)
 BUILD = xcodebuild -project fast-kvm.xcodeproj -scheme fast-kvm -destination 'platform=macOS,arch=arm64' -quiet
 
-.PHONY: app run test bench mock smoke
+.PHONY: app run test bench delay mock smoke
 
 app: ## Build the Release app
 	xcodegen -q
@@ -12,12 +13,19 @@ app: ## Build the Release app
 run: app
 	open $(APP)
 
-test: ## Unit tests, plus end-to-end tests against the mock KVM
+test: ## Unit tests, plus end-to-end tests against two mock KVMs (PORT and PORT+1)
 	@swift build --build-tests
-	@uv run -q Tools/mock_kvm.py --port $(PORT) & \
-	pid=$$!; trap "kill $$pid" EXIT; \
+	@uv run -q Tools/mock_kvm.py --port $(PORT) & pid=$$!; \
+	trap 'kill $$pid $$lag' EXIT; \
 	for i in $$(seq 60); do curl -sk -m 1 -o /dev/null https://localhost:$(PORT)/mock/inputs && break; sleep 0.5; done; \
-	KVM_MOCK=localhost:$(PORT) swift test --skip-build
+	uv run -q Tools/mock_kvm.py --port $(LAG_PORT) --lag 50 --busy & lag=$$!; \
+	for i in $$(seq 60); do curl -sk -m 1 -o /dev/null https://localhost:$(LAG_PORT)/mock/inputs && break; sleep 0.5; done; \
+	KVM_MOCK=localhost:$(PORT) KVM_LAG_MOCK=localhost:$(LAG_PORT) swift test --skip-build
+
+delay: ## make delay HOST=glkvm.local [PIN=<fingerprint>]; moves the remote pointer and times the picture
+	@swift build -c release --product kvm-bench
+	@read -s -p "Password: " KVM_PASSWORD && echo && export KVM_PASSWORD && \
+	.build/release/kvm-bench $(HOST) $(if $(PIN),--pin $(PIN)) --delay
 
 bench: ## make bench HOST=glkvm.local [PIN=<fingerprint>]; asks for the password
 	@swift build -c release --product kvm-bench

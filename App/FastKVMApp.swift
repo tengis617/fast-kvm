@@ -67,6 +67,12 @@ struct RootView: View {
             guard let host = env["KVM_AUTOCONNECT"], let password = env["KVM_PASSWORD"] else { return }
             if let pin = env["KVM_PIN"] { Session.trust(.init(host: host, fingerprint: pin, changed: false)) }
             session.connect(host: host, user: "admin", password: password, code: "", remember: false)
+            if env["KVM_MEASURE"] != nil {
+                try? await Task.sleep(for: .seconds(3))
+                session.measureDelay()
+                while session.isMeasuring { try? await Task.sleep(for: .milliseconds(200)) }
+                print(session.delayTest as Any)
+            }
         }
         #endif
     }
@@ -84,7 +90,12 @@ struct LiveView: View {
         .ignoresSafeArea(edges: [.horizontal, .bottom])
         .overlay { VideoStatus(session: session) }
         .overlay(alignment: .bottomTrailing) {
-            if settings.showStats { StatsView(stats: session.stats) }
+            if settings.showStats, session.delayTest == nil { StatsView(stats: session.stats) }
+        }
+        .overlay(alignment: .bottom) {
+            if let test = session.delayTest {
+                DelayView(test: test, again: session.measureDelay, close: session.dismissDelayTest)
+            }
         }
         .navigationTitle(session.host)
         .navigationSubtitle(settings.isCaptured ? "⌃⌥esc releases the keyboard" : "Click to take control")
@@ -144,6 +155,52 @@ struct StatsView: View {
     }
 }
 
+struct DelayView: View {
+    let test: Session.DelayTest
+    let again: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        HStack(spacing: 20) {
+            switch test {
+            case .running(let progress):
+                Text("Measuring delay")
+                ProgressView(value: progress).frame(width: 120)
+                Button("Cancel", action: close)
+            case .done(let report, let toScreen):
+                if report.samples.count >= 5, let median = report.percentile(0.5), let slow = report.percentile(0.95) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("\(median + (toScreen ?? 0), format: ms) ms from input to screen")
+                            .font(.title3.weight(.semibold))
+                        HStack(spacing: 14) {
+                            Text("KVM and network \(median, format: ms) ms")
+                            if let toScreen { Text("this Mac \(toScreen, format: ms) ms") }
+                            Text("slowest 5% \(slow + (toScreen ?? 0), format: ms) ms")
+                        }
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.6))
+                    }
+                } else {
+                    Text("Couldn't see the pointer. Try a plain, still screen.")
+                }
+                Button("Again", action: again)
+                Button("Done", action: close)
+            case .needsAbsoluteMouse:
+                Text("Set the KVM's mouse to absolute mode first.")
+                Button("Done", action: close)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .background(.black.opacity(0.75), in: .rect(cornerRadius: 14))
+        .environment(\.colorScheme, .dark)
+        .padding(24)
+    }
+
+    private var ms: FloatingPointFormatStyle<Double> { .number.precision(.fractionLength(1)) }
+}
+
 struct ConsoleCommands: Commands {
     let session: Session
     @Bindable var settings: AppSettings
@@ -157,6 +214,7 @@ struct ConsoleCommands: Commands {
         CommandMenu("Remote") {
             Group {
                 Button("Type Clipboard", action: session.typeClipboard)
+                Button("Measure Delay", action: session.measureDelay).disabled(session.isMeasuring)
                 Button("Send ⌃⌥⌦") { session.control?.chord(["ControlLeft", "AltLeft", "Delete"]) }
                 Divider()
                 if let limits = session.device.bitrateLimits {
