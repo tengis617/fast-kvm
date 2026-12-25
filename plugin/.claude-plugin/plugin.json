@@ -1,0 +1,9 @@
+{
+  "name": "fast-kvm",
+  "description": "See and work a remote computer through a GL.iNet KVM, even in its BIOS. Needs the fast-kvm Mac app.",
+  "author": { "name": "tengis617", "url": "https://github.com/tengis617" },
+  "homepage": "https://github.com/tengis617/fast-kvm",
+  "repository": "https://github.com/tengis617/fast-kvm",
+  "license": "MIT",
+  "keywords": ["kvm", "gl-inet", "glkvm", "remote-control", "computer-use", "macos"]
+}

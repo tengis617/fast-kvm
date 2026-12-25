@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "kvm": {
+      "command": "/bin/bash",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/mcp.sh"]
+    }
+  }
+}

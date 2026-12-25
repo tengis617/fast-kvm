@@ -33,9 +33,17 @@ sending your password. If the certificate later changes, fast-kvm stops and says
 
 fast-kvm is also an MCP server, so tools like Claude Code can see and work the remote computer.
 
-1. Connect to your KVM, then turn on **Remote > Allow MCP Control**. It is off by default.
-2. Choose **Remote > Copy MCP Setup Command** and run it in a terminal. For other tools, the server is the
-   app's own binary, `fast-kvm.app/Contents/MacOS/fast-kvm`, with the argument `--mcp`.
+In Claude Code, install the plugin. It adds the server, a guide for setting up, and one for working a computer this way:
+
+```
+/plugin install fast-kvm --marketplace tengis617/fast-kvm
+```
+
+Then ask Claude to set up fast-kvm. It builds the app if you don't have it, and leaves two things to you: signing in
+to your KVM, and turning on **Remote > Allow MCP Control**, which is off by default.
+
+For other tools, the server is the app's own binary, `fast-kvm.app/Contents/MacOS/fast-kvm`, with the argument
+`--mcp`. **Remote > Copy MCP Setup Command** gives a Claude Code command that adds only the server, without the plugin.
 
 | Tool | |
 |---|---|

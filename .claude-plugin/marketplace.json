@@ -1,0 +1,13 @@
+{
+  "name": "fast-kvm",
+  "description": "Let Claude see and work a computer through a GL.iNet KVM",
+  "owner": { "name": "tengis617", "url": "https://github.com/tengis617" },
+  "plugins": [
+    {
+      "name": "fast-kvm",
+      "source": "./plugin",
+      "description": "See and work a remote computer through a GL.iNet KVM, even in its BIOS. Needs the fast-kvm Mac app.",
+      "category": "productivity"
+    }
+  ]
+}

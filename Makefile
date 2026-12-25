@@ -16,6 +16,7 @@ run: app
 test: ## Unit tests, plus end-to-end tests against two mock KVMs (PORT and PORT+1)
 	@swift build --build-tests
 	@uv run -q Tools/test_kvm_timing.py
+	@uv run -q Tools/test_plugin.py
 	@uv run -q Tools/mock_kvm.py --port $(PORT) & pid=$$!; \
 	trap 'kill $$pid $$lag' EXIT; \
 	for i in $$(seq 60); do curl -sk -m 1 -o /dev/null https://localhost:$(PORT)/mock/inputs && break; sleep 0.5; done; \
