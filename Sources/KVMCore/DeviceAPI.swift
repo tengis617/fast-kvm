@@ -9,6 +9,7 @@ public enum KVMError: Error, Equatable, LocalizedError {
     case approvalExpired
     case http(Int)
     case unreachable(String)
+    case networkBlocked
 
     public var errorDescription: String? {
         switch self {
@@ -19,6 +20,7 @@ public enum KVMError: Error, Equatable, LocalizedError {
         case .approvalExpired: "Sign-in wasn't approved in time."
         case .http(let code): "The KVM answered with error \(code)."
         case .unreachable(let why): why
+        case .networkBlocked: "macOS blocked the connection. Allow fast-kvm in Privacy & Security > Local Network."
         }
     }
 }
@@ -52,7 +54,7 @@ public final class DeviceAPI: NSObject, URLSessionDelegate, @unchecked Sendable 
     ) async throws {
         // kvmd expects a one-time code appended to the password.
         let form = ["user": user, "passwd": password + code, "expire": "0"]
-        var result = try await call("POST", "/api/auth/login", form: form)
+        var result = try await Self.retryingWhileBlocked { try await call("POST", "/api/auth/login", form: form) }
         if result["two_step_required"] as? Bool == true, let step = result["two_step_token"] as? String {
             onApprovalNeeded()
             let deadline = Date.now + Double(result["expires_in"] as? Int ?? 60)
@@ -68,6 +70,21 @@ public final class DeviceAPI: NSObject, URLSessionDelegate, @unchecked Sendable 
         }
         // With authentication switched off, kvmd answers without a token.
         token.withLock { $0 = result["token"] as? String }
+    }
+
+    /// Right after launch macOS refuses local connections for a moment while it checks the Local Network
+    /// permission. Nothing reaches the KVM then, so trying again is safe.
+    static func retryingWhileBlocked<T>(
+        for limit: Duration = .seconds(5), _ work: () async throws -> T
+    ) async throws -> T {
+        let end = ContinuousClock.now + limit
+        while true {
+            do {
+                return try await work()
+            } catch KVMError.networkBlocked where ContinuousClock.now < end {
+                try await Task.sleep(for: .milliseconds(250))
+            }
+        }
     }
 
     public func logout() async {
@@ -134,7 +151,9 @@ public final class DeviceAPI: NSObject, URLSessionDelegate, @unchecked Sendable 
             switch lastCheck.withLock({ $0 }) {
             case .unknown(let fp): throw KVMError.untrusted(fingerprint: fp)
             case .changed(let fp): throw KVMError.certificateChanged(fingerprint: fp)
-            case .trusted: throw KVMError.unreachable(error.localizedDescription)
+            case .trusted:
+                if (error as? URLError)?.code == .notConnectedToInternet { throw KVMError.networkBlocked }
+                throw KVMError.unreachable(error.localizedDescription)
             }
         }
         let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]

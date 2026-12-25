@@ -113,3 +113,26 @@ import Testing
         #expect(m.take() == nil)
     }
 }
+
+struct LoginRetryTests {
+    @Test func waitsOutTheLocalNetworkCheck() async throws {
+        var tries = 0
+        let result = try await DeviceAPI.retryingWhileBlocked {
+            tries += 1
+            if tries < 3 { throw KVMError.networkBlocked }
+            return tries
+        }
+        #expect(result == 3)
+    }
+
+    @Test func givesUpWhenBlockedForGoodAndNeverRepeatsOtherErrors() async {
+        await #expect(throws: KVMError.networkBlocked) {
+            try await DeviceAPI.retryingWhileBlocked(for: .milliseconds(300)) { throw KVMError.networkBlocked }
+        }
+        var tries = 0
+        await #expect(throws: KVMError.badCredentials) {
+            try await DeviceAPI.retryingWhileBlocked { tries += 1; throw KVMError.badCredentials }
+        }
+        #expect(tries == 1)
+    }
+}

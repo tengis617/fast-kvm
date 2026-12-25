@@ -52,6 +52,7 @@ final class Session {
     @ObservationIgnored private var media: MediaChannel?
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored private var attempt: Task<Void, Never>?
+    @ObservationIgnored private var typing: Task<Void, Never>?
     @ObservationIgnored private var probe: DelayProbe?
     @ObservationIgnored private var probing: Task<Void, Never>?
     @ObservationIgnored private var quietSeconds = 0
@@ -104,6 +105,7 @@ final class Session {
         dismissDelayTest()
         probe = nil
         ticker?.cancel()
+        typing?.cancel()
         media?.stop()
         control?.stop()
         if let api {
@@ -123,8 +125,13 @@ final class Session {
     }
 
     func typeClipboard() {
-        guard let api, let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return }
-        Task { try? await api.type(text) }
+        // A second one would mix with the first, letter by letter.
+        guard typing == nil, let api, let text = NSPasteboard.general.string(forType: .string), !text.isEmpty
+        else { return }
+        typing = Task {
+            try? await api.type(text)
+            typing = nil
+        }
     }
 
     /// Moves the remote pointer around for about 15 seconds and times the picture. Clicks and types nothing.
