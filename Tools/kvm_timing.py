@@ -25,6 +25,16 @@ import zlib
 ROUNDING = 0.002  # the streamer rounds its times to whole milliseconds
 
 
+def stages(frame: dict) -> list:
+    """Capture begin, capture end, encode begin, encode end. 0 means not recorded."""
+    captured = frame.get("grab_ts", 0.0)
+    if captured and frame["encode_end_ts"] == captured:
+        # GL.iNet's streamer: one capture time, and "encode_begin_ts" is set once the frame is encoded.
+        return [0.0, captured, captured, frame["encode_begin_ts"]]
+    return [frame.get("grab_begin_ts", captured), frame.get("grab_end_ts", captured),
+            frame["encode_begin_ts"], frame["encode_end_ts"]]
+
+
 def read_sink(name: str, until: float, out) -> None:
     """What a direct relay would see: frames straight from the streamer."""
     import ustreamer
@@ -36,7 +46,7 @@ def read_sink(name: str, until: float, out) -> None:
                 frame = sink.wait_frame(False)
                 now = time.monotonic()
                 if frame is not None:
-                    times = [frame.get(k, 0.0) for k in ("grab_begin_ts", "grab_end_ts", "encode_begin_ts", "encode_end_ts")]
+                    times = stages(frame)
                     rows.append((now, zlib.crc32(frame["data"]), len(frame["data"]), times, frame["width"], frame["height"]))
         out.put(("sink", rows, None))
     except Exception as ex:
@@ -159,8 +169,11 @@ def main() -> int:
     print(f"{'milliseconds':<34} {'median':>7} {'95th':>7} {'worst':>7}")
     pairs = lambda a, b: [f[3][b] - f[3][a] for f in frames if f[3][a] > 0 and f[3][b] >= f[3][a]]
     line("capture", pairs(0, 1))
-    line("wait for encoder", pairs(1, 2))
-    line("encode", pairs(2, 3))
+    if any(f[3][1] != f[3][2] for f in frames):
+        line("wait for encoder", pairs(1, 2))
+        line("encode", pairs(2, 3))
+    else:
+        line("captured -> encoded", pairs(1, 3))
     if not shared_clock:
         print("hand-off                           can't tell: the streamer's clock doesn't match")
         return 0

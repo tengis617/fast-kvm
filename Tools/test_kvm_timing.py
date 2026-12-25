@@ -21,8 +21,9 @@ import time
 from aiohttp import WSMsgType, web
 
 FAKE_STREAMER = '''
-import time
+import os, time
 FPS = 60
+GLINET = "GLINET" in os.environ
 def payload(n):
     return (b"\\0\\0\\0\\1\\x41" + str(n).encode()) * 200
 class Memsink:
@@ -33,6 +34,9 @@ class Memsink:
         while (n := int(time.monotonic() * FPS)) == self.last:
             time.sleep(0.0005)
         self.last, end = n, n / FPS
+        if GLINET:
+            return {"data": payload(n), "width": 1920, "height": 1080, "encode_end_ts": end - 0.012,
+                    "encode_begin_ts": end, "grab_ts": end - 0.012}
         return {"data": payload(n), "width": 1920, "height": 1080, "encode_end_ts": end,
                 "encode_begin_ts": end - 0.008, "grab_end_ts": end - 0.009, "grab_begin_ts": end - 0.013}
 '''
@@ -86,9 +90,9 @@ def main() -> None:
 
         # Fed over stdin, as it is over SSH.
         script = pathlib.Path(__file__).with_name("kvm_timing.py").read_text()
-        run = lambda *extra: subprocess.run(
+        run = lambda *extra, **env: subprocess.run(
             [sys.executable, "-", "--sink", "fake", "--seconds", "3", *extra],
-            input=script, env={"PYTHONPATH": folder}, capture_output=True, text=True, timeout=30)
+            input=script, env={"PYTHONPATH": folder, **env}, capture_output=True, text=True, timeout=30)
         done = run("--service", path)
         print(done.stdout, done.stderr)
         assert done.returncode == 0
@@ -109,6 +113,10 @@ def main() -> None:
         assert "Problem reading the video service" in partial.stdout
         assert re.search(r"^encode\s+8\.0", partial.stdout, re.M)
         assert "not recorded" in partial.stdout
+        glinet = run("--service", path, GLINET="1").stdout
+        print(glinet)
+        assert re.search(r"^captured -> encoded\s+12\.0", glinet, re.M)
+        assert 6 <= float(re.search(r"^encoded -> video service sends it\s+([\d.]+)", glinet, re.M)[1]) < 9
     print("kvm_timing: passed")
 
 
