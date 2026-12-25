@@ -23,6 +23,7 @@ The KVM has a self-signed certificate, so the first connection shows its fingerp
 sending your password. If the certificate later changes, fast-kvm stops and says so.
 
 - Click the picture to take control. **⌃⌥esc** gives the keyboard back.
+- Move to the strip above the picture for controls. Nothing covers the remote screen.
 - **⌥⌘I** shows live performance numbers.
 - **Remote** menu: type the clipboard, ⌃⌥⌦, bitrate, swap ⌘ and ⌃.
 - **Capture System Shortcuts** also sends ⌘Tab and ⌘Space. It needs Accessibility permission.
