@@ -46,24 +46,56 @@ enum ScreenImage {
         return CGImageDestinationFinalize(file) ? data as Data : nil
     }
 
-    /// Brightness at points spread evenly over the picture.
-    static func sample(_ buffer: CVPixelBuffer) -> [UInt8] {
-        CVPixelBufferLockBaseAddress(buffer, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0) else { return [] }
-        let row = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
-        let (w, h) = (CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer))
-        var out: [UInt8] = []
-        for y in stride(from: 4, to: h, by: 8) {
-            for x in stride(from: 4, to: w, by: 8) { out.append(base.load(fromByteOffset: y * row + x, as: UInt8.self)) }
-        }
-        return out
-    }
+    /// Brightness of every fourth pixel (every second across and down): enough to tell whether something changed,
+    /// without keeping the decoder's own pictures.
+    struct Gray: Sendable {
+        /// Size of the full picture as sent.
+        let size: CGSize
+        private let width: Int
+        private let height: Int
+        private let pixels: [UInt8]
 
-    /// Ignores changes as small as a blinking text cursor.
-    static func alike(_ a: [UInt8], _ b: [UInt8]) -> Bool {
-        guard a.count == b.count else { return false }
-        let changed = zip(a, b).count { abs(Int($0) - Int($1)) > 12 }
-        return changed <= max(6, a.count / 2000)
+        init(_ buffer: CVPixelBuffer) {
+            size = ScreenImage.size(of: buffer)
+            CVPixelBufferLockBaseAddress(buffer, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+            let (w, h) = (CVPixelBufferGetWidth(buffer) / 2, CVPixelBufferGetHeight(buffer) / 2)
+            guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0) else {
+                (width, height, pixels) = (0, 0, [])
+                return
+            }
+            let row = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+            (width, height) = (w, h)
+            pixels = [UInt8](unsafeUninitializedCapacity: w * h) { out, count in
+                for y in 0..<h {
+                    let line = (base + y * 2 * row).assumingMemoryBound(to: UInt8.self)
+                    for x in 0..<w { out[y * w + x] = line[x * 2] }
+                }
+                count = w * h
+            }
+        }
+
+        /// Share of points that differ, from 0 to 1, in the whole picture or a square of about 90 pixels.
+        func difference(_ other: Gray, around p: CGPoint? = nil) -> Double {
+            guard width == other.width, height == other.height, width > 0 else { return 1 }
+            var (xs, ys, step) = (0..<width, 0..<height, 4)
+            if let p {
+                let (x, y) = (Int(p.x / size.width * Double(width)), Int(p.y / size.height * Double(height)))
+                xs = max(0, x - 22)..<min(width, x + 23)
+                ys = max(0, y - 22)..<min(height, y + 23)
+                step = 1
+            }
+            var (changed, all) = (0, 0)
+            for y in stride(from: ys.lowerBound, to: ys.upperBound, by: step) {
+                for x in stride(from: xs.lowerBound, to: xs.upperBound, by: step) {
+                    all += 1
+                    if abs(Int(pixels[y * width + x]) - Int(other.pixels[y * width + x])) > 12 { changed += 1 }
+                }
+            }
+            return all == 0 ? 1 : Double(changed) / Double(all)
+        }
+
+        /// Ignores changes as small as a blinking text cursor.
+        func isLike(_ other: Gray) -> Bool { difference(other) <= 0.0005 }
     }
 }

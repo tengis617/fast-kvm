@@ -28,7 +28,7 @@ struct MCPServerTests {
         #expect(found?["id"] == "a")
         #expect(found?["result"]?["supportedVersions"] == ["2026-07-28"])
         #expect(found?["result"]?["resultType"] == "complete")
-        let called = await ask(#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"key","arguments":{"keys":"a"},\#(meta)}}"#)
+        let called = await ask(#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"act","arguments":{"keys":"a"},\#(meta)}}"#)
         #expect(called?["result"]?["resultType"] == "complete")
         #expect(called?["result"]?["echo"]?["keys"] == "a")
     }
@@ -120,10 +120,28 @@ struct RemoteToolsTests {
             for _ in 0..<100 where latest.frame.withLock({ $0 }) == nil { try await Task.sleep(for: .milliseconds(50)) }
         }
 
-        func run(_ name: String, _ arguments: JSON = [:], state: DeviceState = DeviceState()) async -> JSON {
-            await tools.run(name, arguments, on: .init(
+        func remote(_ state: DeviceState = DeviceState(), showing: CVPixelBuffer? = nil) -> RemoteTools.Remote {
+            // The stand-in's own picture always moves a little, so some tests show a made-up one instead.
+            let made = showing.map { DecodedFrame(pixelBuffer: $0, receivedAt: 0, decodedAt: 0) }
+            return .init(
                 host: "mock", state: state, control: control,
-                frame: { [latest] in latest.frame.withLock { $0 } }, type: { [api] in try await api.type($0) }))
+                frame: { [latest] in made ?? latest.frame.withLock { $0 } }, type: { [api] in try await api.type($0) })
+        }
+
+        func look(_ remote: RemoteTools.Remote? = nil) async -> String {
+            stateID(await tools.run("screenshot", [:], on: remote ?? self.remote()))
+        }
+
+        func act(_ actions: JSON, state: String? = nil, _ more: [String: JSON] = [:], on remote: RemoteTools.Remote? = nil) async -> JSON {
+            let remote = remote ?? self.remote()
+            let id = if let state { state } else { await look(remote) }
+            return await tools.run("act", .object(more.merging(["state_id": .string(id), "actions": actions]) { $1 }), on: remote)
+        }
+
+        func stateID(_ answer: JSON) -> String {
+            let notes = answer["content"]?.array?.compactMap { $0["text"]?.string } ?? []
+            let note = notes.last { $0.hasPrefix("state_id ") } ?? ""
+            return String(note.dropFirst("state_id ".count).prefix { $0 != "," })
         }
 
         func inputs() async throws -> [String] {
@@ -172,57 +190,151 @@ struct RemoteToolsTests {
         return pixels.max()!
     }
 
+    /// A plain gray 1280x720 picture with optional white boxes.
+    func drawing(_ boxes: CGRect...) -> CVPixelBuffer {
+        var made: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 1280, 720, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, nil, &made)
+        let buffer = made!
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        let row = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+        let y = CVPixelBufferGetBaseAddressOfPlane(buffer, 0)!.assumingMemoryBound(to: UInt8.self)
+        memset(y, 90, row * 720)
+        memset(CVPixelBufferGetBaseAddressOfPlane(buffer, 1)!, 128, CVPixelBufferGetBytesPerRowOfPlane(buffer, 1) * 360)
+        for box in boxes {
+            for line in Int(box.minY)..<Int(box.maxY) { memset(y + line * row + Int(box.minX), 235, Int(box.width)) }
+        }
+        return buffer
+    }
+
+    func note(_ answer: JSON) -> String {
+        answer["content"]?.array?.compactMap { $0["text"]?.string }.joined(separator: " ") ?? ""
+    }
+
     @Test func pointsWhereTheModelLooks() async throws {
         let rig = try await Rig()
         for (x, y) in [(200, 150), (1000, 600)] {
-            let answer = await rig.run("move", ["x": .number(Double(x)), "y": .number(Double(y)), "look": true])
+            let answer = await rig.act([["action": "move_pointer", "x": .number(Double(x)), "y": .number(Double(y))]])
+            #expect(answer["isError"] == false)
             let image = try picture(answer)
             #expect(image.width == 1280 && image.height == 720)
             #expect(brightest(image, near: x, y) > 200)
             #expect(brightest(image, near: 640, 100) < 170)
         }
-        let close = try picture(await rig.run("screenshot", ["region": [980, 580, 100, 50]]))
+        let close = try picture(await rig.tools.run("screenshot", ["region": [980, 580, 100, 50]], on: rig.remote()))
         #expect(close.width == 300 && close.height == 150)
     }
 
-    @Test func sendsTheRightInput() async throws {
+    @Test func runsABatchInOrder() async throws {
         let rig = try await Rig()
-        let click = try await rig.received {
-            _ = await rig.run("click", ["x": 10, "y": 10, "button": "right", "holding": "ctrl"])
+        let sent = try await rig.received {
+            let answer = await rig.act([
+                ["action": "click", "x": 10, "y": 10, "button": "right", "holding": ["ctrl"]],
+                ["action": "click", "x": 9, "y": 9, "count": 2],
+                ["action": "type_text", "text": "ls -la"],
+                ["action": "key_press", "key": "enter", "presses": 2],
+                ["action": "hotkey", "keys": ["ctrl", "c"]],
+                ["action": "pause", "duration_ms": 20],
+                ["action": "scroll", "x": 5, "y": 5, "direction": "down", "amount": 2],
+                ["action": "drag", "x": 10, "y": 10, "to_x": 300, "to_y": 200],
+                ["action": "mouse_down", "x": 5, "y": 5], ["action": "move_pointer", "x": 50, "y": 50], ["action": "mouse_up"],
+                ["action": "hold_key", "key": "w", "duration_ms": 100],
+            ])
+            #expect(answer["isError"] == false)
+            #expect(note(answer).hasPrefix("Sent 12 actions."))
         }
-        #expect(click == ["+ControlLeft", "+right", "-right", "-ControlLeft"])
-        #expect(try await rig.received { _ = await rig.run("click", ["x": 9, "y": 9, "count": 2]) }
-            == ["+left", "-left", "+left", "-left"])
-        #expect(try await rig.received { _ = await rig.run("drag", ["x": 10, "y": 10, "to": [300, 200]]) } == ["+left", "-left"])
-        #expect(try await rig.received { _ = await rig.run("key", ["keys": "ctrl+c down"]) }
-            == ["+ControlLeft", "+KeyC", "-KeyC", "-ControlLeft", "+ArrowDown", "-ArrowDown"])
-        #expect(try await rig.received { _ = await rig.run("type", ["text": "ls -la\n"]) } == ["print ls -la\n"])
-        #expect(try await rig.received { _ = await rig.run("scroll", ["x": 5, "y": 5, "down": 2]) } == ["wheel 0 -1", "wheel 0 -1"])
+        #expect(sent == [
+            "+ControlLeft", "+right", "-right", "-ControlLeft", "+left", "-left", "+left", "-left", "print ls -la",
+            "+Enter", "-Enter", "+Enter", "-Enter", "+ControlLeft", "+KeyC", "-KeyC", "-ControlLeft",
+            "wheel 0 -1", "wheel 0 -1", "+left", "-left", "+left", "-left", "+KeyW", "-KeyW",
+        ])
     }
 
-    @Test func refusesBadInputWithoutSendingAny() async throws {
+    @Test func aMistakeAnywhereSendsNothing() async throws {
         let rig = try await Rig()
         var relative = DeviceState()
         relative.absoluteMouse = false
         let state = relative
         let sent = try await rig.received {
-            for (name, arguments) in [
-                ("click", ["x": 5000, "y": 5]), ("click", ["x": -1, "y": 5]), ("click", [:]), ("click", ["x": 5, "y": 5, "button": "up"]),
-                ("type", ["text": "naïve"]), ("type", ["text": "\u{1b}[A"]), ("key", ["keys": "a hyper+b"]),
-                ("scroll", ["x": 5, "y": 5]), ("screenshot", ["region": [9000, 0, 10, 10]]),
-            ] as [(String, JSON)] {
-                #expect(await rig.run(name, arguments)["isError"] == true, "\(name) \(arguments)")
+            let good: JSON = ["action": "key_press", "key": "a"]
+            for bad: JSON in [
+                ["action": "click", "x": 5000, "y": 5], ["action": "click", "x": -1, "y": 5], ["action": "click"],
+                ["action": "click", "x": 5, "y": 5, "button": "up"], ["action": "click", "x": 5, "y": 5, "count": 1e300],
+                ["action": "click", "x": 5, "y": 5, "buton": "right"], ["action": "type_text", "text": "naïve"],
+                ["action": "type_text", "text": "\u{1b}[A"], ["action": "hotkey", "keys": ["hyper", "b"]],
+                ["action": "scroll", "x": 5, "y": 5], ["action": "mouse_up"],
+                ["action": "explode"], "click",
+            ] {
+                let answer = await rig.act([good, bad])
+                #expect(answer["isError"] == true && note(answer).contains("Action 2"), "\(bad)")
             }
-            #expect(await rig.run("click", ["x": 5, "y": 5], state: state)["isError"] == true)
+            #expect(await rig.act([good, ["action": "mouse_down", "x": 5, "y": 5]])["isError"] == true)
+            #expect(await rig.act([])["isError"] == true)
+            #expect(await rig.act(.array(Array(repeating: good, count: 21)))["isError"] == true)
+            #expect(await rig.act([good], state: "s0-1")["isError"] == true)
+            #expect(await rig.act([["action": "click", "x": 5, "y": 5]], on: rig.remote(state))["isError"] == true)
         }
         #expect(sent.isEmpty)
     }
 
-    @Test func releasesKeysWhenCancelled() async throws {
+    @Test func refusesWhenTheTargetChanged() async throws {
+        let rig = try await Rig()
+        let click: JSON = [["action": "click", "x": 640, "y": 360]]
+        let key: JSON = [["action": "key_press", "key": "enter"]]
+        let old = await rig.look(rig.remote(showing: drawing()))
+        let dialog = rig.remote(showing: drawing(CGRect(x: 560, y: 300, width: 200, height: 120)))
+        let refused = try await rig.received {
+            let answer = await rig.act(click, state: old, on: dialog)
+            #expect(answer["isError"] == true)
+            #expect(note(answer).contains("changed where action 1 points"))
+            // It comes with the new picture, so the next try needs no extra call.
+            _ = try? picture(answer)
+            #expect(rig.stateID(answer) != old)
+            let covered = rig.remote(showing: drawing(CGRect(x: 0, y: 0, width: 1280, height: 400)))
+            #expect(await rig.act(key, state: old, on: covered)["isError"] == true)
+        }
+        #expect(refused.isEmpty)
+        let allowed = try await rig.received {
+            // A change elsewhere, a pointer-sized change at the target, and an explicit go-ahead are all fine.
+            let elsewhere = rig.remote(showing: drawing(CGRect(x: 0, y: 0, width: 200, height: 200)))
+            #expect(await rig.act(click, state: old, on: elsewhere)["isError"] == false)
+            let pointer = rig.remote(showing: drawing(CGRect(x: 640, y: 360, width: 16, height: 24)))
+            #expect(await rig.act(click, state: old, on: pointer)["isError"] == false)
+            #expect(await rig.act(key, state: old, on: dialog)["isError"] == false)
+            #expect(await rig.act(click, state: old, ["allow_changed": true], on: dialog)["isError"] == false)
+        }
+        #expect(allowed == ["+left", "-left", "+left", "-left", "+Enter", "-Enter", "+left", "-left"])
+    }
+
+    @Test func stopsMidwayWhenTheUserTakesOver() async throws {
+        let rig = try await Rig()
+        let asked = Mutex(0)
+        // Asked once for the batch and once before each action, so this is after the second.
+        let remote = rig.remote().refusingInput {
+            asked.withLock { $0 += 1; return $0 > 3 ? "The user took over." : nil }
+        }
+        let sent = try await rig.received {
+            let answer = await rig.act([
+                ["action": "mouse_down", "x": 5, "y": 5], ["action": "key_press", "key": "a"],
+                ["action": "key_press", "key": "b"], ["action": "mouse_up"],
+            ], on: remote)
+            #expect(answer["isError"] == true)
+            #expect(note(answer).contains("Sent 2 of 4 actions. Action 3 stopped: The user took over."))
+        }
+        #expect(sent == ["+left", "+KeyA", "-KeyA", "-left"])
+    }
+
+    @Test func letsGoWhenCancelled() async throws {
         let rig = try await Rig()
         let sent = try await rig.received {
-            let work = Task { await rig.run("drag", ["x": 10, "y": 10, "to": [600, 400]]) }
-            try? await Task.sleep(for: .milliseconds(200))
+            let id = await rig.look()
+            let work = Task {
+                await rig.act([
+                    ["action": "drag", "x": 10, "y": 10, "to_x": 600, "to_y": 400, "duration_ms": 2000],
+                    ["action": "key_press", "key": "a"],
+                ], state: id)
+            }
+            try? await Task.sleep(for: .milliseconds(400))
             work.cancel()
             #expect(await work.value["isError"] == true)
         }

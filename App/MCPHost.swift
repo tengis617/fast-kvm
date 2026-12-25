@@ -51,17 +51,10 @@ final class MCPHost {
         guard let remote = session.remote() else {
             return RemoteTools.failure("fast-kvm is open but not connected. Ask the user to connect to the KVM.")
         }
-        if !RemoteTools.onlyLooks(name) {
-            if settings.isCaptured {
-                return RemoteTools.failure(
-                    "The user is controlling the remote computer right now. Ask them to press ⌃⌥esc or switch to another window.")
-            }
-            if session.isMeasuring { return RemoteTools.failure("A delay test is running. Try again in 20 seconds.") }
-        }
         calls += 1
         inUse = true
         fade?.cancel()
-        let result = await tools.run(name, request["arguments"] ?? [:], on: remote)
+        let result = await tools.run(name, request["arguments"] ?? [:], on: remote.refusingInput { [weak self] in await self?.refusal() })
         calls -= 1
         if calls == 0 {
             fade = Task {
@@ -70,5 +63,15 @@ final class MCPHost {
             }
         }
         return result
+    }
+
+    /// The user comes first. Asked before every action, so taking control also stops a batch midway.
+    private func refusal() -> String? {
+        if !isAllowed { return "The user turned MCP control off." }
+        if settings.isCaptured {
+            return "The user is controlling the remote computer right now. Ask them to press ⌃⌥esc or switch to another window."
+        }
+        if session.isMeasuring { return "A delay test is running. Try again in 20 seconds." }
+        return nil
     }
 }

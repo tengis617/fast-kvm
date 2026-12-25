@@ -39,12 +39,18 @@ fast-kvm is also an MCP server, so tools like Claude Code can see and work the r
 
 | Tool | |
 |---|---|
-| `status`, `screenshot`, `wait` | See the screen, a close-up of part of it, or the screen once it stops changing |
-| `click`, `move`, `drag`, `scroll` | Use the mouse, at pixels in the screenshot |
-| `type`, `key` | Type ASCII text, or press keys such as `ctrl+alt+delete` |
+| `status` | Whether a KVM is connected and input is welcome |
+| `screenshot` | The screen, with a `state_id`, or a close-up of part of it |
+| `act` | 1 to 20 actions planned from a `state_id`, then the new screen |
+| `wait` | The screen once it stops changing |
+
+Actions are `click`, `move_pointer`, `mouse_down`, `mouse_up`, `drag`, `scroll`, `type_text`, `key_press`, `hotkey`,
+`hold_key` and `pause`. A batch is refused whole if any action is invalid, or if the screen has changed where it points
+since that screenshot. The design follows the look, act, check loop of the computer controller in
+[NVIDIA's NOCA](https://github.com/NVIDIA/NOCA), without the parts that need software on the remote computer.
 
 - Tools go through the open app, so the AI never gets your KVM password.
-- You come first. While you have control, the AI can look but not click or type.
+- You come first. While you have control, the AI can look but not click or type. Taking control stops it midway.
 - The strip says **AI in control** while a tool is running.
 - While it is allowed, any program running as you can use it, not only the one you set up.
 
