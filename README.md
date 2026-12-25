@@ -1,0 +1,65 @@
+# Perihelion
+
+A native macOS client for GL.iNet KVMs (GL-RM1 and relatives), built for the lowest latency.
+
+It skips WebRTC. Video comes over the KVM's Direct stream, which GL.iNet describes as its lowest-latency
+mode, and goes from the socket to the hardware decoder to the screen with no jitter buffer.
+
+```
+/api/media/ws ─ NWConnection ─ Annex B ─ VideoToolbox ─ newest-frame slot ─ Metal
+/api/ws       ─ keyboard, mouse, device state (its own socket, so input never waits behind video)
+```
+
+## Run
+
+Needs macOS 15 and [XcodeGen](https://github.com/yonaskolb/XcodeGen). Built with Xcode 27.2; older versions
+are untested. The tests also need [uv](https://docs.astral.sh/uv/) and ffmpeg.
+
+```sh
+make run
+```
+
+The KVM has a self-signed certificate, so the first connection shows its fingerprint and asks before
+sending your password. If the certificate later changes, Perihelion stops and says so.
+
+- Click the picture to take control. **⌃⌥esc** gives the keyboard back.
+- **⌥⌘I** shows live performance numbers.
+- **Remote** menu: type the clipboard, ⌃⌥⌦, bitrate, swap ⌘ and ⌃.
+- **Capture System Shortcuts** also sends ⌘Tab and ⌘Space. It needs Accessibility permission.
+  Builds are ad hoc signed, so macOS may ask again after a rebuild.
+
+## Why it is fast
+
+- **Newest frame wins.** A decoded frame that hasn't been drawn is replaced, never queued.
+- **No copies after decode.** Metal samples the decoder's IOSurface directly.
+- **Nagle off**, with video and input marked for priority on Wi-Fi.
+- **Mouse pacing.** The first movement goes out at once; the rest merge to 125 Hz. The KVM queues every
+  report, so sending more makes the remote pointer trail. Clicks flush pending movement first.
+- **Keyframe on demand** after a decode error, so there is no wait for the next one.
+
+## Measure
+
+`make bench HOST=glkvm.local` times receive and decode without a window.
+
+Apple silicon MacBook Pro, mock KVM on the same Mac, 60 fps at about 20 Mbit/s, 10 s runs:
+
+| | median | 99th percentile |
+|---|---|---|
+| 1080p H.264, last byte to decoded | 1.96 ms | 2.85 ms |
+| 1440p H.265, last byte to decoded | 2.23 ms | 3.19 ms |
+
+In a window, last byte to on screen was about 15 to 23 ms. These numbers leave out the KVM's own capture
+and encode time and your network.
+
+## Limits
+
+- No audio: the Direct stream has none. Virtual media, power control and cloud access are not built.
+- Direct video is off while the KVM is in "WebRTC (Native)" mode. Perihelion offers to switch it.
+- Direct runs over TCP, so a lossy link stalls instead of smearing. WebRTC suits bad networks better.
+
+## Develop
+
+`make test` runs everything against `Tools/mock_kvm.py`, a stand-in KVM with TLS, sign-in, test video and
+an input log. `Sources/KVMCore` holds the protocol and decoder; `App` holds the window, renderer and input.
+
+The protocol was read from [gl-inet/glkvm](https://github.com/gl-inet/glkvm); no code was copied from it.

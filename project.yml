@@ -1,0 +1,43 @@
+name: Perihelion
+options:
+  bundleIdPrefix: dev.tengis
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+packages:
+  KVMCore:
+    path: .
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    ENABLE_HARDENED_RUNTIME: YES
+targets:
+  Perihelion:
+    type: application
+    platform: macOS
+    sources: [App]
+    dependencies:
+      - package: KVMCore
+        product: KVMCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.tengis.perihelion
+    info:
+      path: build/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.utilities
+        NSLocalNetworkUsageDescription: Perihelion connects to KVMs on your network.
+        NSBonjourServices: [_glinet._tcp]
+schemes:
+  Perihelion:
+    build:
+      targets:
+        Perihelion: all
+    run:
+      config: Release
