@@ -79,3 +79,7 @@ These numbers leave out the KVM's own capture and encode time and your network.
 an input log. `Sources/KVMCore` holds the protocol and decoder; `App` holds the window, renderer and input.
 
 The protocol was read from [gl-inet/glkvm](https://github.com/gl-inet/glkvm); no code was copied from it.
+
+## License
+
+[MIT](LICENSE)
