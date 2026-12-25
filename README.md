@@ -45,6 +45,9 @@ waits for the picture to show it. It clicks and types nothing, though a remote a
 remote screen should be still, and the KVM's mouse in absolute mode. `make delay HOST=glkvm.local` does the
 same without a window, up to the picture being received.
 
+`make timing HOST=glkvm.local` runs `Tools/kvm_timing.py` on the KVM over SSH and times capture, encode and the
+hand-off to the network. It writes nothing there and restarts nothing. Keep fast-kvm connected meanwhile.
+
 `make bench HOST=glkvm.local` times receive and decode without a window.
 
 Apple silicon MacBook Pro, mock KVM on the same Mac, 60 fps at about 20 Mbit/s, 10 s runs:

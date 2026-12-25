@@ -4,7 +4,7 @@ PORT ?= 8450
 LAG_PORT = $(shell expr $(PORT) + 1)
 BUILD = xcodebuild -project fast-kvm.xcodeproj -scheme fast-kvm -destination 'platform=macOS,arch=arm64' -quiet
 
-.PHONY: app run test bench delay mock smoke
+.PHONY: app run test bench delay timing mock smoke
 
 app: ## Build the Release app
 	xcodegen -q
@@ -15,6 +15,7 @@ run: app
 
 test: ## Unit tests, plus end-to-end tests against two mock KVMs (PORT and PORT+1)
 	@swift build --build-tests
+	@uv run -q Tools/test_kvm_timing.py
 	@uv run -q Tools/mock_kvm.py --port $(PORT) & pid=$$!; \
 	trap 'kill $$pid $$lag' EXIT; \
 	for i in $$(seq 60); do curl -sk -m 1 -o /dev/null https://localhost:$(PORT)/mock/inputs && break; sleep 0.5; done; \
@@ -31,6 +32,9 @@ bench: ## make bench HOST=glkvm.local [PIN=<fingerprint>]; asks for the password
 	@swift build -c release --product kvm-bench
 	@read -s -p "Password: " KVM_PASSWORD && echo && export KVM_PASSWORD && \
 	.build/release/kvm-bench $(HOST) $(if $(PIN),--pin $(PIN))
+
+timing: ## make timing HOST=glkvm.local; times each stage inside the KVM over SSH, changing nothing
+	ssh root@$(HOST) python3 - < Tools/kvm_timing.py
 
 mock: ## Run the mock KVM (admin / mock)
 	uv run Tools/mock_kvm.py --port $(PORT)
