@@ -98,7 +98,7 @@ enum RemoteAction: Equatable {
             return .scroll(try point(a), dx: way.0, dy: way.1, steps: try whole(a, "amount", 1...50, 3))
         case "type_text":
             guard let text = a["text"]?.string, !text.isEmpty else { throw Mistake(text: "text is missing.") }
-            guard text.count <= 5000 else { throw Mistake(text: "type at most 5000 characters at a time.") }
+            guard text.count <= 2000 else { throw Mistake(text: "type at most 2000 characters at a time.") }
             if let odd = text.unicodeScalars.first(where: { !$0.isASCII || $0.value == 127 || ($0.value < 32 && $0 != "\n" && $0 != "\t") }) {
                 throw Mistake(text: "the KVM can only type plain ASCII, not \(odd.debugDescription).")
             }

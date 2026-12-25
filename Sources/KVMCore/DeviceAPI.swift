@@ -87,9 +87,21 @@ public final class DeviceAPI: NSObject, URLSessionDelegate, @unchecked Sendable 
         }
     }
 
-    /// Types text on the remote machine.
+    /// Types text on the remote machine. The KVM types about 80 characters a second and answers only when done,
+    /// so long text goes in pieces that each finish well before the request times out.
     public func type(_ text: String) async throws {
-        _ = try await call("POST", "/api/hid/print", query: ["limit": "0"], body: Data(text.utf8))
+        for piece in Self.pieces(text) {
+            _ = try await call("POST", "/api/hid/print", query: ["limit": "0"], body: Data(piece.utf8))
+        }
+    }
+
+    static func pieces(_ text: String) -> [Substring] {
+        var (pieces, rest) = ([Substring](), text[...])
+        while !rest.isEmpty {
+            pieces.append(rest.prefix(200))
+            rest = rest.dropFirst(200)
+        }
+        return pieces
     }
 
     public func setStreamParameters(_ params: [String: String]) async throws {

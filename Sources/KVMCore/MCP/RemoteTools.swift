@@ -41,6 +41,8 @@ public actor RemoteTools {
         let id: String
         let host: String
         let view: ScreenImage.Gray
+        /// Where the pointer was, from 0 to 1, if known.
+        let pointer: CGPoint?
     }
 
     private var busy = false
@@ -92,7 +94,7 @@ public actor RemoteTools {
         else { throw Problem(text: "Unknown or old state_id. Take a new screenshot. Nothing was sent.") }
         let before = ScreenImage.Gray(try await newest(remote).pixelBuffer)
         try checkPlaces(actions, base.view, remote)
-        if a["allow_changed"]?.bool != true, let what = change(actions, from: base.view, to: before) {
+        if a["allow_changed"]?.bool != true, let what = change(actions, from: base, to: before, pointer: remote.control.pointer) {
             return Self.answer(
                 [Self.text("\(what) since \(id). Nothing was sent. Here is the screen now.")] + (try await look(remote)),
                 isError: true)
@@ -128,7 +130,7 @@ public actor RemoteTools {
         let after = ScreenImage.Gray(try await newest(remote).pixelBuffer)
         var note = stopped.map { "Sent \(sent) of \(actions.count) actions. Action \(sent + 1) stopped: \($0) Don't repeat the ones already sent." }
             ?? "Sent \(sent) action\(sent == 1 ? "" : "s")."
-        note += before.isLike(after) ? " The screen looks the same." : " The screen changed."
+        note += before.isLike(after) ? " Little or nothing changed on screen." : " The screen changed."
         if !still { note += " It is still changing." }
         return Self.answer([Self.text(note)] + (try await look(remote)), isError: stopped != nil)
     }
@@ -187,7 +189,11 @@ public actor RemoteTools {
                 control.wheel(dx: dx, dy: dy)
                 try await pause(15)
             }
-        case .type(let text): try await remote.type(text)
+        case .type(let text):
+            for piece in DeviceAPI.pieces(text) {
+                if let why = await remote.refusal() { throw Problem(text: "\(why) The text is only partly typed.") }
+                try await remote.type(String(piece))
+            }
         case .press(let keys, let times):
             for i in 0..<times {
                 if i > 0 { try await pause(30) }
@@ -214,10 +220,11 @@ public actor RemoteTools {
     }
 
     /// What changed that these actions depend on, or nil.
-    private func change(_ actions: [RemoteAction], from old: ScreenImage.Gray, to new: ScreenImage.Gray) -> String? {
+    private func change(_ actions: [RemoteAction], from base: Seen, to new: ScreenImage.Gray, pointer: CGPoint?) -> String? {
+        let old = base.view
         guard old.size == new.size else { return "The remote screen changed size" }
         for (i, action) in actions.enumerated() {
-            for p in action.points where old.difference(new, around: p) > 0.25 {
+            for p in action.points where old.changed(new, around: p, ignoring: [base.pointer, pointer].compactMap { $0 }) {
                 return "The screen changed where action \(i + 1) points"
             }
         }
@@ -255,7 +262,7 @@ public actor RemoteTools {
         var note: String
         if region == nil {
             count += 1
-            let picture = Seen(id: "s\(run)-\(count)", host: remote.host, view: ScreenImage.Gray(buffer))
+            let picture = Seen(id: "s\(run)-\(count)", host: remote.host, view: ScreenImage.Gray(buffer), pointer: remote.control.pointer)
             seen.append(picture)
             if seen.count > 8 { seen.removeFirst() }
             note = "state_id \(picture.id), \(Int(picture.view.size.width))x\(Int(picture.view.size.height))."
@@ -335,7 +342,7 @@ extension RemoteTools {
         move_pointer {x, y}
         mouse_down {x, y, button?} and mouse_up {button?}, both in the same batch
         drag {x, y, to_x, to_y, button?, duration_ms?}
-        scroll {x, y, direction, amount?}
+        scroll {x, y, direction, amount?}: turns the wheel. Some computers reverse it or move less than a line per step, so check
         type_text {text}: plain ASCII, typed where the text cursor is; a line break presses Enter
         key_press {key, presses?}
         hotkey {keys}: pressed together, such as ["ctrl","alt","delete"]
@@ -357,7 +364,7 @@ extension RemoteTools {
                         "holding": ["type": "array", "items": ["type": "string"], "description": "Keys held during the click, such as [\"ctrl\"]"],
                         "direction": ["type": "string", "enum": ["up", "down", "left", "right"]],
                         "amount": ["type": "integer", "minimum": 1, "maximum": 50, "description": "Wheel steps. Default 3."],
-                        "text": ["type": "string", "maxLength": 5000],
+                        "text": ["type": "string", "maxLength": 2000, "description": "Typed at about 80 characters a second"],
                         "key": ["type": "string", "description": "Such as enter, esc, tab, f5, a or left"],
                         "presses": ["type": "integer", "minimum": 1, "maximum": 100, "description": "Default 1"],
                         "keys": ["type": "array", "items": ["type": "string"], "minItems": 1, "maxItems": 8],

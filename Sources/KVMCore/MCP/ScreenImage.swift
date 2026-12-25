@@ -75,24 +75,42 @@ enum ScreenImage {
             }
         }
 
-        /// Share of points that differ, from 0 to 1, in the whole picture or a square of about 90 pixels.
-        func difference(_ other: Gray, around p: CGPoint? = nil) -> Double {
+        /// Share of points that differ, from 0 to 1.
+        func difference(_ other: Gray) -> Double {
             guard width == other.width, height == other.height, width > 0 else { return 1 }
-            var (xs, ys, step) = (0..<width, 0..<height, 4)
-            if let p {
-                let (x, y) = (Int(p.x / size.width * Double(width)), Int(p.y / size.height * Double(height)))
-                xs = max(0, x - 22)..<min(width, x + 23)
-                ys = max(0, y - 22)..<min(height, y + 23)
-                step = 1
-            }
             var (changed, all) = (0, 0)
-            for y in stride(from: ys.lowerBound, to: ys.upperBound, by: step) {
-                for x in stride(from: xs.lowerBound, to: xs.upperBound, by: step) {
+            for y in stride(from: 0, to: height, by: 4) {
+                for x in stride(from: 0, to: width, by: 4) {
                     all += 1
-                    if abs(Int(pixels[y * width + x]) - Int(other.pixels[y * width + x])) > 12 { changed += 1 }
+                    if differs(other, x, y) { changed += 1 }
                 }
             }
-            return all == 0 ? 1 : Double(changed) / Double(all)
+            return Double(changed) / Double(all)
+        }
+
+        /// Whether the 90 or so pixels around a point show something else now. Counts how many of 6 by 6 cells
+        /// changed, because replaced text changes few pixels but many cells, and a text cursor changes few cells.
+        /// The mouse pointer isn't part of the scene: `pointers` are where it was, from 0 to 1.
+        func changed(_ other: Gray, around p: CGPoint, ignoring pointers: [CGPoint]) -> Bool {
+            guard width == other.width, height == other.height, width > 0 else { return true }
+            let (cx, cy) = (Int(p.x / size.width * Double(width)), Int(p.y / size.height * Double(height)))
+            let masks = pointers.map {
+                CGRect(x: $0.x * Double(width) - 8, y: $0.y * Double(height) - 8, width: 26, height: 26)
+            }
+            var cells = [Int](repeating: 0, count: 36)
+            for dy in 0..<45 {
+                for dx in 0..<45 {
+                    let (x, y) = (cx + dx - 22, cy + dy - 22)
+                    guard x >= 0, y >= 0, x < width, y < height, differs(other, x, y),
+                          !masks.contains(where: { $0.contains(CGPoint(x: x, y: y)) }) else { continue }
+                    cells[dy * 6 / 45 * 6 + dx * 6 / 45] += 1
+                }
+            }
+            return cells.count { $0 >= 2 } > 6
+        }
+
+        private func differs(_ other: Gray, _ x: Int, _ y: Int) -> Bool {
+            abs(Int(pixels[y * width + x]) - Int(other.pixels[y * width + x])) > 12
         }
 
         /// Ignores changes as small as a blinking text cursor.

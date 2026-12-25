@@ -229,6 +229,8 @@ public final class ControlChannel: Channel, @unchecked Sendable {
             onConnection: onConnection, onRoundTrip: onRoundTrip)
     }
 
+    private var lastPointer: CGPoint?
+
     public func key(_ code: String, down: Bool) {
         queue.async { [self] in
             if let m = keys.set(code, down: down) { send(m.encoded) }
@@ -244,11 +246,20 @@ public final class ControlChannel: Channel, @unchecked Sendable {
     }
 
     public func move(x: Double, y: Double) {
-        queue.async { [self] in apply(pacer.move(.absolute(x, y), now: Clock.now())) }
+        queue.async { [self] in
+            lastPointer = CGPoint(x: x, y: y)
+            apply(pacer.move(.absolute(x, y), now: Clock.now()))
+        }
     }
 
+    /// Where the pointer was last sent, from 0 to 1. Nil before that and in relative mode.
+    public var pointer: CGPoint? { queue.sync { lastPointer } }
+
     public func moveBy(dx: Int, dy: Int) {
-        queue.async { [self] in apply(pacer.relative(dx: dx, dy: dy, now: Clock.now())) }
+        queue.async { [self] in
+            lastPointer = nil
+            apply(pacer.relative(dx: dx, dy: dy, now: Clock.now()))
+        }
     }
 
     public func button(_ button: MouseButton, down: Bool) {

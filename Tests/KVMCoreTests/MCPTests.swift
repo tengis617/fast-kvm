@@ -191,7 +191,9 @@ struct RemoteToolsTests {
     }
 
     /// A plain gray 1280x720 picture with optional white boxes.
-    func drawing(_ boxes: CGRect...) -> CVPixelBuffer {
+    func drawing(_ boxes: CGRect...) -> CVPixelBuffer { drawing(boxes) }
+
+    func drawing(_ boxes: [CGRect]) -> CVPixelBuffer {
         var made: CVPixelBuffer?
         CVPixelBufferCreate(nil, 1280, 720, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, nil, &made)
         let buffer = made!
@@ -304,6 +306,34 @@ struct RemoteToolsTests {
             #expect(await rig.act(click, state: old, ["allow_changed": true], on: dialog)["isError"] == false)
         }
         #expect(allowed == ["+left", "-left", "+left", "-left", "+Enter", "-Enter", "+left", "-left"])
+    }
+
+    @Test func noticesReplacedTextButNotATextCursor() async throws {
+        let rig = try await Rig()
+        // Thin strokes, like a terminal: most of the picture stays background.
+        func text(shifted: Int) -> [CGRect] {
+            (0..<38).flatMap { row in
+                (0..<60).compactMap { column in
+                    (row * 7 + column * 5 + shifted) % 3 == 0 ? nil
+                        : CGRect(x: 24 + column * 9 + (row + shifted) % 4, y: 20 + row * 18, width: 2, height: 12)
+                }
+            }
+        }
+        let click: JSON = [["action": "click", "x": 200, "y": 360]]
+        let old = await rig.look(rig.remote(showing: drawing(text(shifted: 0))))
+        #expect(await rig.act(click, state: old, on: rig.remote(showing: drawing(text(shifted: 1))))["isError"] == true)
+        let cursor = text(shifted: 0) + [CGRect(x: 190, y: 350, width: 9, height: 18)]
+        #expect(await rig.act(click, state: old, on: rig.remote(showing: drawing(cursor)))["isError"] == false)
+    }
+
+    @Test func typesLongTextInPieces() async throws {
+        let rig = try await Rig()
+        let long = String((0..<1500).map { Character(UnicodeScalar(UInt8(97 + $0 % 26))) })
+        let sent = try await rig.received {
+            #expect(await rig.act([["action": "type_text", "text": .string(long)]])["isError"] == false)
+        }
+        #expect(sent.count == 8)
+        #expect(sent.map { $0.dropFirst("print ".count) }.joined() == long)
     }
 
     @Test func stopsMidwayWhenTheUserTakesOver() async throws {
