@@ -1,4 +1,4 @@
-name: Perihelion
+name: fast-kvm
 options:
   bundleIdPrefix: dev.tengis
   deploymentTarget:
@@ -16,7 +16,7 @@ settings:
     CODE_SIGN_STYLE: Manual
     ENABLE_HARDENED_RUNTIME: YES
 targets:
-  Perihelion:
+  fast-kvm:
     type: application
     platform: macOS
     sources: [App]
@@ -25,19 +25,19 @@ targets:
         product: KVMCore
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.tengis.perihelion
+        PRODUCT_BUNDLE_IDENTIFIER: dev.tengis.fast-kvm
     info:
       path: build/Info.plist
       properties:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.utilities
-        NSLocalNetworkUsageDescription: Perihelion connects to KVMs on your network.
+        NSLocalNetworkUsageDescription: fast-kvm connects to KVMs on your network.
         NSBonjourServices: [_glinet._tcp]
 schemes:
-  Perihelion:
+  fast-kvm:
     build:
       targets:
-        Perihelion: all
+        fast-kvm: all
     run:
       config: Release

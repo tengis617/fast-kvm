@@ -23,17 +23,17 @@ final class AppSettings {
 }
 
 @main
-struct PerihelionApp: App {
+struct FastKVMApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     @State private var settings = AppSettings()
     @State private var session = Renderer().map { Session(renderer: $0) }
 
     var body: some Scene {
-        Window("Perihelion", id: "main") {
+        Window("fast-kvm", id: "main") {
             if let session {
                 RootView(session: session, settings: settings)
             } else {
-                Text("Perihelion needs a Mac with Metal.").padding(40)
+                Text("fast-kvm needs a Mac with Metal.").padding(40)
             }
         }
         .defaultSize(width: 1280, height: 748)

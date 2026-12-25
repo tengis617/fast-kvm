@@ -51,7 +51,7 @@ struct ConnectView: View {
         .frame(width: 340)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .textBackgroundColor))
-        .navigationTitle("Perihelion")
+        .navigationTitle("fast-kvm")
         .onAppear {
             discovery.start()
             password = Keychain.password(for: host) ?? ""

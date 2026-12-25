@@ -1,7 +1,7 @@
 SHELL = /bin/bash
-APP = build/Release/Build/Products/Release/Perihelion.app
+APP = build/Release/Build/Products/Release/fast-kvm.app
 PORT ?= 8450
-BUILD = xcodebuild -project Perihelion.xcodeproj -scheme Perihelion -destination 'platform=macOS,arch=arm64' -quiet
+BUILD = xcodebuild -project fast-kvm.xcodeproj -scheme fast-kvm -destination 'platform=macOS,arch=arm64' -quiet
 
 .PHONY: app run test bench mock smoke
 
@@ -32,4 +32,4 @@ smoke: ## Open a debug build already connected to a running `make mock`
 	$(BUILD) -configuration Debug -derivedDataPath build/Debug build
 	KVM_AUTOCONNECT=localhost:$(PORT) KVM_PASSWORD=mock \
 	KVM_PIN=$$(openssl x509 -in Tools/.cache/cert.pem -noout -fingerprint -sha256 | cut -d= -f2) \
-	build/Debug/Build/Products/Debug/Perihelion.app/Contents/MacOS/Perihelion -showStats YES
+	build/Debug/Build/Products/Debug/fast-kvm.app/Contents/MacOS/fast-kvm -showStats YES

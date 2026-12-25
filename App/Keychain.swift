@@ -4,7 +4,7 @@ import Security
 /// Remembered passwords, one per KVM.
 enum Keychain {
     private static func query(_ host: String) -> [CFString: Any] {
-        [kSecClass: kSecClassGenericPassword, kSecAttrService: "dev.tengis.perihelion", kSecAttrAccount: host]
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: "dev.tengis.fast-kvm", kSecAttrAccount: host]
     }
 
     static func password(for host: String) -> String? {

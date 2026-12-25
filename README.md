@@ -1,4 +1,4 @@
-# Perihelion
+# fast-kvm
 
 A native macOS client for GL.iNet KVMs (GL-RM1 and relatives), built for the lowest latency.
 
@@ -20,7 +20,7 @@ make run
 ```
 
 The KVM has a self-signed certificate, so the first connection shows its fingerprint and asks before
-sending your password. If the certificate later changes, Perihelion stops and says so.
+sending your password. If the certificate later changes, fast-kvm stops and says so.
 
 - Click the picture to take control. **⌃⌥esc** gives the keyboard back.
 - **⌥⌘I** shows live performance numbers.
@@ -54,7 +54,7 @@ and encode time and your network.
 ## Limits
 
 - No audio: the Direct stream has none. Virtual media, power control and cloud access are not built.
-- Direct video is off while the KVM is in "WebRTC (Native)" mode. Perihelion offers to switch it.
+- Direct video is off while the KVM is in "WebRTC (Native)" mode. fast-kvm offers to switch it.
 - Direct runs over TCP, so a lossy link stalls instead of smearing. WebRTC suits bad networks better.
 
 ## Develop
